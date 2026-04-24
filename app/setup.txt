@@ -1,0 +1,17 @@
+bh-analyzer/
+├── Containerfile
+├── requirements.txt
+└── app/
+    ├── main.py
+    ├── worker.py
+    ├── analyzer.py
+    ├── graph.py
+    ├── scoring.py          # NEW
+    ├── correlator.py       # NEW
+    ├── reporter.py
+    ├── secrets.py
+    ├── rules/
+    │   ├── certs.py
+    └── static/
+        ├── index.html
+        ├── secrets.html

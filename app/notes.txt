@@ -1,0 +1,9 @@
+##creating
+podman build -t bh-analyzer .
+podman run -p 2014:2014 bh-analyzer
+
+##Main Access
+http://localhost:2014/static/index.html
+
+##Secrets Access
+http://localhost:2014/static/secrets.html

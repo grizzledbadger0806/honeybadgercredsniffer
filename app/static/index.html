@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>🦡 Honeybadger Cred Sniffer Portal</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin:0; font-family:'Segoe UI',Arial,sans-serif; background:#0d1117; color:#e6edf3; }
+    header { background:#161b22; padding:14px 24px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #30363d; }
+    h1 { margin:0; font-size:20px; }
+    nav a { color:#58a6ff; text-decoration:none; margin-left:18px; font-size:14px; }
+    nav a:hover { text-decoration:underline; }
+    .container { padding:24px; max-width:1200px; margin:0 auto; }
+    .card { background:#161b22; border:1px solid #30363d; padding:18px; margin-bottom:16px; border-radius:8px; }
+    .card h3 { margin:0 0 14px; font-size:13px; color:#8b949e; text-transform:uppercase; letter-spacing:.06em; }
+    button { background:#238636; border:none; padding:10px 20px; color:#fff; cursor:pointer; border-radius:6px; font-size:14px; font-weight:500; }
+    button:hover { background:#2ea043; }
+    button:disabled { background:#21262d; color:#8b949e; cursor:not-allowed; border:1px solid #30363d; }
+
+    /* Upload drop zone */
+    .drop-zone { border:2px dashed #30363d; border-radius:8px; padding:32px 20px; text-align:center; cursor:pointer; transition:border-color .2s, background .2s; }
+    .drop-zone:hover, .drop-zone.drag-over { border-color:#58a6ff; background:#161b22; }
+    .drop-zone input { display:none; }
+    .drop-zone .dz-icon { font-size:32px; margin-bottom:8px; }
+    .drop-zone .dz-label { font-size:14px; color:#8b949e; }
+    .drop-zone .dz-label b { color:#58a6ff; }
+    .drop-zone .dz-hint { font-size:12px; color:#484f58; margin-top:6px; }
+    .file-list { margin-top:10px; font-size:13px; color:#56d364; min-height:18px; }
+
+    /* Progress */
+    .progress-wrap { height:6px; background:#21262d; border-radius:3px; overflow:hidden; margin-bottom:10px; }
+    .progress-bar { height:100%; background:linear-gradient(90deg,#238636,#56d364); width:0; transition:width .4s; border-radius:3px; }
+    #status { font-size:13px; color:#8b949e; min-height:18px; }
+    #status.error { color:#f85149; }
+    #status.ok { color:#56d364; }
+
+    /* Summary stats */
+    .summary-bar { display:flex; gap:12px; margin-bottom:16px; }
+    .stat { background:#0d1117; border:1px solid #30363d; border-radius:6px; padding:10px 18px; text-align:center; flex:1; }
+    .stat .num { font-size:26px; font-weight:bold; }
+    .stat .lbl { font-size:11px; color:#8b949e; text-transform:uppercase; }
+
+    /* Findings */
+    .finding { border-radius:6px; padding:14px; margin-bottom:10px; border-left:5px solid #888; background:#0d1117; }
+    .finding.critical { border-left-color:#ff4d4d; }
+    .finding.high     { border-left-color:#ff9900; }
+    .finding.medium   { border-left-color:#ffd633; }
+    .finding b { font-size:14px; }
+    .meta { font-size:12px; color:#8b949e; margin-top:5px; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold; color:#000; margin-right:6px; }
+    .badge.critical { background:#ff4d4d; }
+    .badge.high      { background:#ff9900; }
+    .badge.medium    { background:#ffd633; }
+    code { background:#21262d; padding:2px 6px; border-radius:3px; color:#79c0ff; font-family:monospace; font-size:12px; }
+    .chain { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-top:8px; padding:8px 10px; background:#161b22; border-radius:6px; }
+    .chain-node { background:#21262d; padding:3px 10px; border-radius:12px; font-size:12px; font-family:monospace; }
+    .chain-node.start { background:#1f4d2e; color:#56d364; }
+    .chain-node.da    { background:#4d1f1f; color:#f85149; }
+    .chain-arrow { color:#58a6ff; font-size:11px; }
+    .empty { color:#8b949e; font-size:13px; font-style:italic; }
+
+    /* Filter tabs */
+    .filters { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+    .filter-btn { background:#21262d; border:1px solid #30363d; padding:5px 14px; color:#8b949e; cursor:pointer; border-radius:20px; font-size:12px; }
+    .filter-btn.active { background:#388bfd22; border-color:#388bfd; color:#58a6ff; }
+
+    /* Graph */
+    #graph svg { background:#0d1117; display:block; }
+    .graph-label { fill:#c9d1d9; font-size:11px; font-family:monospace; }
+
+    /* Files loaded badge */
+    .files-loaded { font-size:12px; color:#8b949e; margin-top:8px; }
+    .files-loaded span { background:#21262d; padding:2px 8px; border-radius:4px; margin-right:4px; font-family:monospace; font-size:11px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🦡 Honeybadger Cred Sniffer Portal</h1>
+  <nav>
+    <a href="/static/index.html">Analyzer</a>
+    <a href="/static/secrets.html">Secrets Analyzer</a>
+  </nav>
+</header>
+
+<div class="container">
+
+  <!-- Upload -->
+  <div class="card">
+    <h3>Upload BloodHound Data</h3>
+    <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()"
+         ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+      <input type="file" id="fileInput" multiple accept=".zip,.json" onchange="onFileChange(event)">
+      <div class="dz-icon">📁</div>
+      <div class="dz-label">Drop files here or <b>click to browse</b></div>
+      <div class="dz-hint">Accepts a SharpHound ZIP <b>or</b> individual JSON files (users.json, groups.json, etc.)</div>
+      <div class="file-list" id="fileList"></div>
+    </div>
+    <br>
+    <button id="startBtn" onclick="runAnalysis()" disabled>🚀 Start Analysis</button>
+  </div>
+
+  <!-- Status -->
+  <div class="card">
+    <h3>Status</h3>
+    <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+    <div id="status">Idle — select files above to begin</div>
+  </div>
+
+  <!-- Summary (hidden until done) -->
+  <div id="summaryWrap" style="display:none">
+    <div class="summary-bar">
+      <div class="stat"><div class="num" style="color:#ff4d4d" id="cnt-critical">0</div><div class="lbl">Critical</div></div>
+      <div class="stat"><div class="num" style="color:#ff9900" id="cnt-high">0</div><div class="lbl">High</div></div>
+      <div class="stat"><div class="num" style="color:#ffd633" id="cnt-medium">0</div><div class="lbl">Medium</div></div>
+      <div class="stat"><div class="num" id="cnt-total">0</div><div class="lbl">Total</div></div>
+    </div>
+  </div>
+
+  <!-- Findings -->
+  <div class="card">
+    <h3>Findings</h3>
+    <div class="filters" id="filterBar" style="display:none">
+      <button class="filter-btn active" onclick="setFilter('all', this)">All</button>
+      <button class="filter-btn" onclick="setFilter('critical', this)">🔴 Critical</button>
+      <button class="filter-btn" onclick="setFilter('high', this)">🟠 High</button>
+      <button class="filter-btn" onclick="setFilter('medium', this)">🟡 Medium</button>
+      <button class="filter-btn" onclick="setFilter('path', this)">🗺 Paths</button>
+    </div>
+    <div id="findings"><div class="empty">No findings yet.</div></div>
+  </div>
+
+  <!-- Graph -->
+  <div class="card">
+    <h3>Attack Path Graph</h3>
+    <div id="graph"><svg width="100%" height="420"></svg></div>
+  </div>
+
+  <!-- Report -->
+  <div class="card" id="reportCard" style="display:none">
+    <button onclick="window.open('/report/' + currentJobId)">📄 Download Full Report</button>
+    &nbsp;
+    <span style="font-size:12px;color:#8b949e">
+      Job ID:
+      <code id="jobIdDisplay" style="cursor:pointer" onclick="copyJobId(this)">—</code>
+    </span>
+  </div>
+
+</div>
+
+<script>
+let selectedFiles = [];
+let currentJobId  = null;
+let allFindings   = [];
+let activeFilter  = "all";
+let sidMap        = {};
+
+// ── Drag & drop ──────────────────────────────────────────────────────────────
+function onDragOver(e)  { e.preventDefault(); document.getElementById("dropZone").classList.add("drag-over"); }
+function onDragLeave(e) { document.getElementById("dropZone").classList.remove("drag-over"); }
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById("dropZone").classList.remove("drag-over");
+  setFiles(Array.from(e.dataTransfer.files));
+}
+function onFileChange(e) { setFiles(Array.from(e.target.files)); }
+
+function setFiles(files) {
+  selectedFiles = files;
+  const list = document.getElementById("fileList");
+  if (!files.length) { list.textContent = ""; document.getElementById("startBtn").disabled = true; return; }
+  list.textContent = files.map(f => f.name).join("  •  ");
+  document.getElementById("startBtn").disabled = false;
+}
+
+// ── Analysis ─────────────────────────────────────────────────────────────────
+async function runAnalysis() {
+  if (!selectedFiles.length) return;
+
+  const btn = document.getElementById("startBtn");
+  btn.disabled = true;
+  btn.textContent = "⏳ Analyzing...";
+  setStatus("Uploading files...", "");
+  setProgress(20);
+
+  allFindings = [];
+  document.getElementById("findings").innerHTML = "";
+  document.getElementById("summaryWrap").style.display = "none";
+  document.getElementById("reportCard").style.display = "none";
+  document.getElementById("filterBar").style.display = "none";
+  d3.select("#graph svg").selectAll("*").remove();
+
+  const form = new FormData();
+  for (const f of selectedFiles) form.append("files", f);
+
+  try {
+    setProgress(40);
+    setStatus("Running analysis...", "");
+
+    const res  = await fetch("/analyze", { method: "POST", body: form });
+    const data = await res.json();
+
+    if (!res.ok) {
+      setStatus("❌ " + (data.detail || "Server error"), "error");
+      return;
+    }
+
+    setProgress(90);
+    renderResults(data);
+    setProgress(100);
+
+  } catch (err) {
+    setStatus("❌ Request failed: " + err, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🚀 Start Analysis";
+  }
+}
+
+function renderResults(data) {
+  currentJobId = data.job_id;
+  allFindings  = data.findings || [];
+  sidMap       = data.sid_map  || {};
+
+  // Summary
+  const s = data.summary || {};
+  document.getElementById("cnt-critical").textContent = s.critical || 0;
+  document.getElementById("cnt-high").textContent     = s.high     || 0;
+  document.getElementById("cnt-medium").textContent   = s.medium   || 0;
+  document.getElementById("cnt-total").textContent    = s.total    || 0;
+  document.getElementById("summaryWrap").style.display = "block";
+
+  // Files loaded
+  const filesStr = (data.files || []).map(f => `<span>${f}</span>`).join("");
+  setStatus(`✅ Analysis complete &nbsp;·&nbsp; <span class="files-loaded">Loaded: ${filesStr}</span>`, "ok");
+
+  // Show filter bar if there are findings
+  if (allFindings.length > 0) {
+    document.getElementById("filterBar").style.display = "flex";
+  }
+
+  renderFindings(allFindings);
+
+  // Graph
+  const paths = allFindings.filter(f => f.path && f.path.length > 1);
+  if (paths.length) drawGraph(paths.map(f => f.path));
+
+  // Report button
+  document.getElementById("reportCard").style.display = "block";
+  document.getElementById("jobIdDisplay").textContent = data.job_id.slice(0, 8) + "...";
+  document.getElementById("jobIdDisplay").dataset.full = data.job_id;
+}
+
+// ── Findings rendering ───────────────────────────────────────────────────────
+function setFilter(filter, btn) {
+  activeFilter = filter;
+  document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  renderFindings(allFindings);
+}
+
+function renderFindings(findings) {
+  const el = document.getElementById("findings");
+  el.innerHTML = "";
+
+  let filtered = findings;
+  if (activeFilter === "path")     filtered = findings.filter(f => f.path);
+  else if (activeFilter !== "all") filtered = findings.filter(f => f.severity === activeFilter);
+
+  if (!filtered.length) {
+    el.innerHTML = "<div class='empty'>No findings match this filter.</div>";
+    return;
+  }
+
+  // Sort by risk_score desc
+  filtered = [...filtered].sort((a, b) => (b.risk_score || 0) - (a.risk_score || 0));
+
+  filtered.forEach(f => {
+    const sev = f.severity || "info";
+    const div = document.createElement("div");
+    div.className = `finding ${sev}`;
+
+    let html = `<b>${f.title}</b>`;
+    html += `<div class="meta">
+      <span class="badge ${sev}">${sev.toUpperCase()}</span>
+      Risk Score: ${f.risk_score || "?"}
+      ${f.hop_count != null ? ` &nbsp; Hops: ${f.hop_count}` : ""}
+    </div>`;
+
+    if (f.user)     html += `<div class="meta">👤 <code>${f.user}</code></div>`;
+    if (f.template) html += `<div class="meta">📜 Template: <code>${f.template}</code></div>`;
+    if (f.detail)   html += `<div class="meta" style="color:#6e7681">${f.detail}</div>`;
+    if (f.path)     html += renderChain(f.path);
+
+    div.innerHTML = html;
+    el.appendChild(div);
+  });
+}
+
+function nodeLabel(id) {
+  const name = sidMap[id];
+  if (!name) return id.includes("@") ? id.split("@")[0] : id;
+  return id.startsWith("S-1-") ? `${name} (${id})` : name;
+}
+
+function renderChain(path) {
+  let html = '<div class="chain">';
+  path.forEach(([node, rel], i) => {
+    const label   = nodeLabel(node);
+    const isFirst = i === 0;
+    const isLast  = i === path.length - 1;
+    if (!isFirst) html += `<span class="chain-arrow">${rel || "→"}</span>`;
+    html += `<span class="chain-node ${isFirst ? "start" : isLast ? "da" : ""}" title="${node}">${label}</span>`;
+  });
+  return html + "</div>";
+}
+
+// ── Graph ────────────────────────────────────────────────────────────────────
+function drawGraph(paths) {
+  const svg = d3.select("#graph svg");
+  svg.selectAll("*").remove();
+
+  const W = document.getElementById("graph").offsetWidth || 900;
+  const H = 420;
+  svg.attr("viewBox", `0 0 ${W} ${H}`);
+
+  const nodeMap = new Map();
+  const links   = [];
+
+  paths.forEach(path => {
+    path.forEach(([id, rel], i) => {
+      if (!nodeMap.has(id)) {
+        nodeMap.set(id, {
+          id,
+          label: nodeLabel(id),
+          type:  i === 0 ? "start" : i === path.length - 1 ? "da" : "mid"
+        });
+      }
+      if (i > 0) links.push({ source: path[i-1][0], target: id, label: rel || "→" });
+    });
+  });
+
+  const nodes = Array.from(nodeMap.values());
+
+  const sim = d3.forceSimulation(nodes)
+    .force("link",      d3.forceLink(links).id(d => d.id).distance(120))
+    .force("charge",    d3.forceManyBody().strength(-400))
+    .force("center",    d3.forceCenter(W / 2, H / 2))
+    .force("collision", d3.forceCollide(45));
+
+  svg.append("defs").append("marker")
+    .attr("id", "arrow").attr("viewBox", "0 -5 10 10")
+    .attr("refX", 22).attr("refY", 0)
+    .attr("markerWidth", 6).attr("markerHeight", 6).attr("orient", "auto")
+    .append("path").attr("d", "M0,-5L10,0L0,5").attr("fill", "#58a6ff");
+
+  const link = svg.append("g").selectAll("line").data(links).enter().append("line")
+    .attr("stroke", "#58a6ff").attr("stroke-width", 1.5).attr("marker-end", "url(#arrow)");
+
+  const linkLabel = svg.append("g").selectAll("text").data(links).enter().append("text")
+    .attr("fill", "#484f58").attr("font-size", 9).attr("text-anchor", "middle")
+    .text(d => d.label);
+
+  const color = d => ({ start: "#56d364", da: "#f85149", mid: "#388bfd" })[d.type];
+
+  const node = svg.append("g").selectAll("circle").data(nodes).enter().append("circle")
+    .attr("r", 10).attr("fill", color).attr("stroke", "#0d1117").attr("stroke-width", 2)
+    .call(d3.drag()
+      .on("start", (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+      .on("drag",  (e, d) => { d.fx = e.x; d.fy = e.y; })
+      .on("end",   (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
+
+  const label = svg.append("g").selectAll("text").data(nodes).enter().append("text")
+    .attr("class", "graph-label").attr("dy", 24).attr("text-anchor", "middle")
+    .text(d => { const short = d.label.split(" (")[0]; return short.length > 18 ? short.slice(0, 16) + "…" : short; });
+
+  sim.on("tick", () => {
+    link.attr("x1", d => d.source.x).attr("y1", d => d.source.y)
+        .attr("x2", d => d.target.x).attr("y2", d => d.target.y);
+    linkLabel.attr("x", d => (d.source.x + d.target.x) / 2)
+             .attr("y", d => (d.source.y + d.target.y) / 2 - 5);
+    node.attr("cx",  d => d.x).attr("cy",  d => d.y);
+    label.attr("x",  d => d.x).attr("y",   d => d.y);
+  });
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function setStatus(msg, cls) {
+  const el = document.getElementById("status");
+  el.innerHTML = msg;
+  el.className = cls || "";
+}
+function setProgress(pct) {
+  document.getElementById("progressBar").style.width = pct + "%";
+}
+function copyJobId(el) {
+  const id = el.dataset.full || currentJobId;
+  navigator.clipboard.writeText(id).then(() => { el.textContent = "✅ Copied!"; setTimeout(() => el.textContent = id.slice(0,8)+"...", 1500); });
+}
+</script>
+
+</body>
+</html>
